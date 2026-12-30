@@ -4,7 +4,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { api } from '../../services/api';
 import { Sprout, Bell, User, LogOut, ChevronDown, Check, Menu, X, ExternalLink, Truck, PackageCheck, Handshake, Zap, Mic, Globe, Languages, Bot } from 'lucide-react';
 
-export const Navbar = ({ currentView, onNavigate, onOpenVoiceAssistant }) => {
+export const Navbar = ({ currentView, onNavigate }) => {
   const { user, role, logout, notifications, unreadCount, simulateLiveNotification, fetchNotifs } = useAuth();
   const { language, setLanguage, t, availableLanguages, currentLanguage } = useLanguage();
   const [showNotifs, setShowNotifs] = useState(false);
@@ -127,9 +127,9 @@ export const Navbar = ({ currentView, onNavigate, onOpenVoiceAssistant }) => {
 
           {/* Right Action Icons */}
           <div className="flex items-center gap-2">
-            {/* Multilingual Voice Assistant Button */}
+            {/* Multilingual Voice Assistant Button (opens the upgraded Copilot in voice mode) */}
             <button
-              onClick={() => onOpenVoiceAssistant && onOpenVoiceAssistant()}
+              onClick={() => onNavigate && onNavigate('ai-copilot', { voiceMode: true })}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-tr from-emerald-700 to-teal-600 hover:from-emerald-800 hover:to-teal-700 text-white text-xs font-bold shadow-xs transition"
               title="Open AgriLink Multilingual AI Voice Assistant"
             >
@@ -359,7 +359,7 @@ export const Navbar = ({ currentView, onNavigate, onOpenVoiceAssistant }) => {
           {/* Mobile Language & Voice Bar */}
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
             <button
-              onClick={() => { setMobileMenuOpen(false); onOpenVoiceAssistant && onOpenVoiceAssistant(); }}
+              onClick={() => { setMobileMenuOpen(false); onNavigate && onNavigate('ai-copilot', { voiceMode: true }); }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
             >
               <Mic className="w-3.5 h-3.5" />

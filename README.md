@@ -108,8 +108,8 @@ AgriLink includes a production-oriented, role-aware **AgriLink AI Copilot** avai
 - **Farmer assistant**: listing guidance and field requirements, workflow and verification help, open buyer-requirement discovery, own-produce matching, market-price explanations with caveats, order/delivery guidance and general agricultural guidance. It can point farmers to the right AgriLink screen, but it cannot create or publish listings itself.
 - **Buyer assistant**: available-produce discovery, supplier matching explanations using the existing 5-factor rule-based score breakdown, public supplier details permitted by access controls, quantity/quality/delivery guidance, and purchase-request/negotiation/order/delivery explanations. It cannot send requests, counter-offer, approve orders, change prices or perform payment/financial actions.
 - **Admin assistant**: read-only aggregate platform overview, catalogue/market context and operational summaries. No private user records or contact details are returned.
-- **Languages**: English, Hindi and Telugu responses based on the language selected in AgriLink (`language` is sent as `en`, `hi` or `te`; the API also accepts `auto`). Translations are AI-generated and may not be perfect.
-- **UI**: responsive chat page with message input/send, conversation history, loading state, error/retry state, role-specific suggested questions, clear-chat and per-account local history. History sent to the backend is capped client-side and server-side.
+- **Languages**: English, Hindi, Telugu, Tamil, Marathi, Malayalam and Kannada responses (`language` is sent as `en`, `hi`, `te`, `ta`, `mr`, `ml`, `kn` or `auto`). In `auto` mode the assistant responds in the detected language, handles common mixed-language input such as Telugu-English or Hindi-English by keeping technical terms naturally, and asks a brief clarifying question when the language or meaning is genuinely ambiguous. Translations are AI-generated and may not be perfect.
+- **UI**: responsive chat page with message input/send, conversation history, loading state, error/retry state, role-specific suggested questions, clear-chat, per-account local history, and the multilingual voice experience described in section 2.2. History sent to the backend is capped client-side and server-side.
 
 ### Architecture and workflow
 
@@ -244,11 +244,13 @@ Errors use the existing `{ "error": "safe message", "code": "..." }` shape with 
 
 ```bash
 # Backend: auth/role checks, validation, real SQLite tool retrieval, conversations,
-# provider failures, rate limits, missing key, existing matching endpoints
+# provider failures, rate limits, missing key, existing matching endpoints,
+# mocked voice STT/TTS providers, seven-language analysis, audio validation and routes
 cd server && npm test
 
 # Frontend: copilot UI, suggestions, loading/error/retry, language, history limits,
-# persistence/clear, navigation entry
+# persistence/clear, navigation entry, voice language selector, mocked recording/
+# transcription/clarification, playback controls and Blob URL cleanup
 cd client && npm test
 cd client && npm run lint
 cd client && npm run build
@@ -264,6 +266,95 @@ Screenshots will be added after final UI review (planned paths, not yet committe
 | `docs/screenshots/ai-copilot-buyer.png` | Buyer chat explaining supplier match score breakdowns |
 | `docs/screenshots/ai-copilot-mobile.png` | Responsive mobile chat layout |
 | `docs/screenshots/ai-copilot-errors.png` | Safe loading/error/rate-limit states |
+
+---
+
+## 🎙️ 2.2 Multilingual Voice AI Assistant
+
+The legacy floating voice widget (browser speech-recognition intent matching plus `translate.google.com` audio) has been retired. The navbar **Voice Assistant** button now opens the upgraded **AgriLink AI** Copilot in voice mode, where the microphone control is focused and the full Copilot tool boundary applies.
+
+### Providers and supported languages
+
+- **Speech-to-Text**: Google Cloud Speech-to-Text V2 with model `chirp_3` and automatic language detection (`languageCodes: ["auto"]`) or an explicit language hint when the user selects one. Server-side only via `@google-cloud/speech`.
+- **Text-to-Speech**: Google Cloud Text-to-Speech **Chirp 3 HD** using voice names in the form `<locale>-Chirp3-HD-<VoiceName>` (default `<locale>-Chirp3-HD-Aoede`, overridable per language in `server/.env`). Server-side only via `@google-cloud/text-to-speech`.
+- **Audio capture**: the browser uses `MediaRecorder` only. Browser Web Speech APIs are not used for STT/TTS.
+
+| Code | Language | Locale | Default Chirp 3 HD voice |
+| :--- | :--- | :--- | :--- |
+| `en` | English (India) | `en-IN` | `en-IN-Chirp3-HD-Aoede` |
+| `hi` | Hindi | `hi-IN` | `hi-IN-Chirp3-HD-Aoede` |
+| `te` | Telugu | `te-IN` | `te-IN-Chirp3-HD-Aoede` |
+| `ta` | Tamil | `ta-IN` | `ta-IN-Chirp3-HD-Aoede` |
+| `mr` | Marathi | `mr-IN` | `mr-IN-Chirp3-HD-Aoede` |
+| `ml` | Malayalam | `ml-IN` | `ml-IN-Chirp3-HD-Aoede` |
+| `kn` | Kannada | `kn-IN` | `kn-IN-Chirp3-HD-Aoede` |
+
+### Voice UX behavior
+
+- **Language selector**: `Auto-detect` plus all seven languages. The selected language is cached per user in `localStorage` alongside `auto-play` and `muted` voice preferences.
+- **Recording**: start/stop microphone button, live recording timer (maximum 60 seconds with automatic stop), explicit **Stop & transcribe** and **Cancel** controls, microphone-permission/unavailable errors, and clean stream/track shutdown.
+- **Transcription**: recordings are sent as `multipart/form-data` to `POST /api/voice/transcribe`. While processing, a transcribing indicator is shown and duplicate sends/microphone starts are disabled.
+- **Auto-send and detected language**: a valid auto-detected transcript is sent to `POST /api/ai/chat` with the detected language so the reply matches what the user spoke. Mixed-language transcripts are preserved rather than translated word-for-word.
+- **Clarification instead of guessing**: Chirp 3 word-level confidence is **not** treated as a calibrated transcription confidence score. Clarification is triggered only by reliable signals: an empty/unclear transcript, a missing or unsupported detected language, or a clear script/language mismatch. In those cases the assistant does **not** auto-send; it shows an editable transcript/notice and lets the user choose a language, edit, type, or record again.
+- **Playback**: every assistant reply has explicit **Play / Pause / Resume / Replay** controls plus global **Stop audio**, **Auto-play replies** and **Mute / Unmute** toggles. Audio is fetched on demand from `POST /api/voice/synthesize` as an MP3 Blob and cached only as an in-memory Blob URL; URLs are revoked when replaced, cleared, the user changes, or the page unmounts.
+- **Text fallback**: typing and sending always remain available. If voice is not configured or fails, the UI shows a safe error and the same Copilot text flow keeps working.
+- **Read-only boundary**: voice uses the same Gemini Copilot and existing read-only role-scoped tools. Important mutating requests (for example approve an order, pay, create a listing) are never executed; the assistant explains that the user must complete and confirm the action in the relevant AgriLink screen.
+
+### Voice API endpoints
+
+All endpoints require `Authorization: Bearer <JWT>` for `farmer`, `buyer`, or `admin`, have per-user rate limits, set `Cache-Control: no-store`, and return safe `{ error, code }` responses.
+
+| Endpoint | Request | Response / limits |
+| :--- | :--- | :--- |
+| `POST /api/voice/transcribe` | `multipart/form-data`: one `audio` file, `language` (`auto` or one of the 7 codes), optional `durationMs` | JSON `{ success, data: { transcript, requestedLanguage, detectedLanguage, language, mixedLanguage, mixedLanguages, needsClarification, clarificationReason, provider } }`. Memory-only upload; max 5 MB (`VOICE_STT_MAX_BYTES`) and 60 seconds (`VOICE_STT_MAX_DURATION_SECONDS`); allowed types: WebM, Ogg, WAV, MP3, M4A/MP4. Duration is validated from metadata with the client duration as a fallback. Temporary buffers are zeroed after the request. |
+| `POST /api/voice/synthesize` | JSON `{ "text": "...", "language": "te" }` | `audio/mpeg` binary with `Cache-Control: private, no-store`. Text max 2000 characters (`VOICE_TTS_MAX_CHARS`); language must be one of the 7 codes (not `auto`). |
+| `GET /api/voice/tts?text=...&lang=...` | Backwards-compatible query route | Same audio response as `/synthesize`, now backed by Google Cloud TTS instead of `translate.google.com`. |
+
+Common error codes include `VOICE_AUDIO_REQUIRED`, `VOICE_UNSUPPORTED_AUDIO_TYPE` (`415`), `VOICE_AUDIO_TOO_LARGE` / `VOICE_AUDIO_TOO_LONG` (`413`), `VOICE_INVALID_AUDIO` (`422`), `VOICE_INVALID_LANGUAGE` (`400`), `VOICE_TEXT_REQUIRED` (`400`), `VOICE_TEXT_TOO_LONG` (`413`), `VOICE_NOT_CONFIGURED` / `VOICE_PROVIDER_CONFIG_ERROR` (`503`), `VOICE_PROVIDER_RATE_LIMITED` (`503` or `429` from app rate limits), `VOICE_TIMEOUT` (`504`), and `VOICE_PROVIDER_UNAVAILABLE` (`503`). Upstream provider messages and credentials are never returned to clients.
+
+### Voice setup (Google Cloud)
+
+1. In the Google Cloud project you will use, enable the **Speech-to-Text API** and **Text-to-Speech API** and ensure billing is enabled.
+2. Create a service account (or use Application Default Credentials in a managed environment) with least-privilege permissions for Speech-to-Text recognition (`speech.recognize`) and Text-to-Speech synthesis (`texttospeech.synthesize`). Download the key JSON outside the repository, or configure ADC; never expose it to the frontend or commit it.
+3. Copy the placeholder keys from `server/.env.example` into `server/.env` (do not commit `.env`):
+   ```env
+   GOOGLE_CLOUD_PROJECT=your_project_id
+   GOOGLE_CLOUD_LOCATION=asia-southeast1
+   GOOGLE_APPLICATION_CREDENTIALS=C:\path\outside\repo\service-account.json
+   ```
+   Leave `GOOGLE_APPLICATION_CREDENTIALS` empty when using ADC. Keep `GEMINI_API_KEY` configured; text Copilot works independently of voice credentials.
+4. Optional overrides: `VOICE_STT_MODEL` (default `chirp_3`), `VOICE_TTS_VOICE_<LANG>`, `VOICE_TTS_SPEAKING_RATE`, duration/byte/text limits, provider timeout, and the per-endpoint rate limits. See `server/.env.example` for all placeholders.
+5. Restart the backend.
+
+### Region and live verification (required once credentials are available)
+
+The code uses Google Cloud endpoints based on `GOOGLE_CLOUD_LOCATION` (default `asia-southeast1`) and was implemented and unit-tested with mocked providers; **live Google Cloud availability and generated audio quality have not been verified in this environment because Google Cloud credentials/project configuration were unavailable**. Google documentation lists Chirp 3 HD in `global`, `us`, `eu`, `asia-southeast1` and `europe-west2`, and lists all seven locales for Chirp 3 STT/TTS, but you must confirm your selected region actually accepts Chirp 3 STT and Chirp 3 HD TTS for every locale.
+
+Run the included live verification and sample-generation script after configuring credentials (it makes paid API calls and is not part of automated tests):
+
+```bash
+cd server
+npm run voice:verify
+# Optional: write MP3 samples to a chosen folder
+npm run voice:verify -- --out C:\temp\agrilink-voice-samples
+```
+
+The script synthesizes a sample in each of the seven languages (`en`, `hi`, `te`, `ta`, `mr`, `ml`, `kn`), saves them as `en.mp3` … `kn.mp3` for listening, and runs explicit-language and auto-detect transcription against each sample. It never prints credentials or raw requests.
+
+Manual verification checklist:
+
+1. Listen to every generated MP3 and confirm pronunciation, script correctness and naturalness for all seven languages.
+2. Open AgriLink AI over **HTTPS** or `http://localhost` (microphone APIs require a secure context), select each language (and Auto-detect), record real speech including mixed-language examples such as Telugu-English and Hindi-English, and confirm transcription + reply playback.
+3. Confirm the chosen region works; if a language/region fails, try another supported `GOOGLE_CLOUD_LOCATION` or override that language's `VOICE_TTS_VOICE_<LANG>` and re-run.
+4. Verify microphone-denial and unavailable-voice errors show safe messages and text chat remains usable.
+
+### Privacy, cost and limitations
+
+- **Data handling**: audio uploads are handled in memory by Multer (`memoryStorage`) and are never written to disk or stored in SQLite; the request buffer is zeroed after processing. Synthesized reply audio exists only as an in-memory Blob/URL in the browser and is revoked on cleanup. Text chat history and voice preferences are stored in browser `localStorage` per user. Audio is sent to Google Cloud for processing under your Google Cloud account.
+- **Cost**: Google Cloud Speech-to-Text and Text-to-Speech are paid APIs with quotas; each recording, auto-play reply, replay that misses the cache, or synthesis request can incur charges. App-level per-user rate limits and size/duration/text caps reduce accidental spend, but production deployments should also configure Google Cloud budgets/quotas.
+- **HTTPS/mic**: `getUserMedia` and `MediaRecorder` require a secure context (HTTPS or localhost) and a supported browser (WebM/Opus, Ogg/Opus or MP4/AAC). Recording is limited to 60 seconds / 5 MB; users can always type instead.
+- **Accuracy**: automatic language detection and mixed-language handling are best-effort and not guaranteed; transcripts can be edited before sending when clarification is shown. Speech and AI translations may contain errors; important marketplace details must be confirmed in the relevant AgriLink screen.
+- **Automated tests**: no paid speech/TTS calls are made in tests. Backend tests inject mock STT/TTS providers and mock Google SDK clients; frontend tests mock `api.transcribeVoice` / `api.synthesizeVoice`, `MediaRecorder`, `Audio` and Blob URLs.
 
 ---
 

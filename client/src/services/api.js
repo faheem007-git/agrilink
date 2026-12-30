@@ -1,5 +1,58 @@
 const API_BASE = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
 
+function authHeader() {
+  const token = localStorage.getItem('agrilink_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function readJsonResponse(res) {
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new Error((data && data.error) || `HTTP error ${res.status}`);
+  }
+  return data;
+}
+
+async function requestMultipart(endpoint, formData) {
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    method: 'POST',
+    headers: { ...authHeader() },
+    body: formData
+  });
+  return readJsonResponse(res);
+}
+
+async function requestAudio(endpoint, payload) {
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeader()
+    },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) {
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    throw new Error((data && data.error) || `HTTP error ${res.status}`);
+  }
+  const blob = await res.blob();
+  return {
+    blob,
+    contentType: res.headers.get('content-type') || 'audio/mpeg',
+    language: res.headers.get('x-voice-language') || payload.language
+  };
+}
+
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
   const token = localStorage.getItem('agrilink_token');
@@ -164,5 +217,9 @@ export const api = {
   },
 
   // AgriLink AI Copilot (Gemini, server-side)
-  aiChat: (payload) => request('/ai/chat', { method: 'POST', body: JSON.stringify(payload) })
+  aiChat: (payload) => request('/ai/chat', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // AgriLink Voice Assistant (server-side STT/TTS)
+  transcribeVoice: (formData) => requestMultipart('/voice/transcribe', formData),
+  synthesizeVoice: (payload) => requestAudio('/voice/synthesize', payload)
 };

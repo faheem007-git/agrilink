@@ -236,17 +236,51 @@ test('buyer conversation explains real match scores with buyer-scoped tools', as
   assert.match(calls[0].config.systemInstruction, /cannot send requests, counter-offer, approve orders/i);
 });
 
-test('language selection instructs Hindi, Telugu and auto-detection responses', async () => {
+test('language selection instructs all seven languages and mixed-language auto-detection responses', async () => {
   for (const [language, pattern] of [
+    ['en', /Respond in English/i],
     ['hi', /Respond in Hindi/i],
     ['te', /Respond in Telugu/i],
+    ['ta', /Respond in Tamil/i],
+    ['mr', /Respond in Marathi/i],
+    ['ml', /Respond in Malayalam/i],
+    ['kn', /Respond in Kannada/i],
     ['auto', /Detect the language/i]
   ]) {
     const { service, calls } = makeService(async () => ({ text: 'ok' }));
     await service.chat({ user: { id: 'usr_f1', role: 'farmer' }, message: 'Namaste', history: [], language });
     assert.match(calls[0].config.systemInstruction, pattern);
     assert.match(calls[0].config.systemInstruction, /Never claim perfect translation accuracy/i);
+    if (language === 'auto') {
+      assert.match(calls[0].config.systemInstruction, /Telugu-English, Hindi-English/i);
+      assert.match(calls[0].config.systemInstruction, /ask one brief clarifying question/i);
+    }
   }
+
+  for (const language of ['en', 'hi', 'te', 'ta', 'mr', 'ml', 'kn', 'auto']) {
+    assert.equal(validateChatRequest({ message: 'Hello', language }).language, language);
+  }
+  assert.throws(
+    () => validateChatRequest({ message: 'Hello', language: 'fr' }),
+    (err) => err instanceof AiValidationError && /Language must be one of: auto, en, hi, te, ta, mr, ml, kn/.test(err.message)
+  );
+});
+
+test('voice-style mutating requests remain non-mutating and require confirmation in the app UI', async () => {
+  const { service, calls } = makeService(async () => ({
+    text: 'I cannot approve orders or make payments. Please open the Orders screen and confirm the action there yourself.'
+  }));
+  const result = await service.chat({
+    user: { id: 'usr_b1', role: 'buyer' },
+    message: 'Approve my order and make the payment now',
+    history: [],
+    language: 'en'
+  });
+  assert.match(result.reply, /cannot approve|confirm the action/i);
+  assert.equal(calls[0].config.tools[0].functionDeclarations.some((d) => /approve|pay|create|update|delete/i.test(d.name)), false);
+  assert.match(calls[0].config.systemInstruction, /cannot perform write actions/i);
+  assert.match(calls[0].config.systemInstruction, /complete and confirm the action in the relevant AgriLink screen/i);
+  assert.equal(calls[0].config.toolConfig.functionCallingConfig.mode, 'AUTO');
 });
 
 test('admin and invalid roles are handled with least privilege', async () => {

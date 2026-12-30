@@ -4,7 +4,6 @@ import { LanguageProvider } from './context/LanguageContext';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar } from './components/common/Sidebar';
 import { NotificationToast } from './components/common/NotificationToast';
-import { VoiceAssistant } from './components/common/VoiceAssistant';
 
 // Pages
 import { LandingPage } from './pages/LandingPage';
@@ -51,7 +50,6 @@ function MainApp() {
     return hash || 'landing';
   });
   const [navParams, setNavParams] = useState({});
-  const [voiceAssistantOpen, setVoiceAssistantOpen] = useState(false);
 
   // Sync with window hash or role
   useEffect(() => {
@@ -166,7 +164,12 @@ function MainApp() {
 
       // AgriLink AI Copilot
       case 'ai-copilot':
-        return <AiCopilotPage onNavigate={handleNavigate} />;
+        return (
+          <AiCopilotPage
+            onNavigate={handleNavigate}
+            autoFocusVoice={navParams.voiceMode === true}
+          />
+        );
 
       // Smart Logistics Optimization (Feature #3C Phase 1)
       case 'smart-logistics':
@@ -191,7 +194,7 @@ function MainApp() {
       <NotificationToast toasts={toasts} onDismiss={dismissToast} onNavigate={handleNavigate} />
 
       {/* Main Responsive Navbar */}
-      <Navbar currentView={currentView} onNavigate={handleNavigate} onOpenVoiceAssistant={() => setVoiceAssistantOpen(true)} />
+      <Navbar currentView={currentView} onNavigate={handleNavigate} />
 
       {/* 3. Main Body: Sidebar + Main View */}
       <div className="flex-1 flex w-full">
@@ -203,14 +206,6 @@ function MainApp() {
           {renderContent()}
         </main>
       </div>
-
-      {/* 4. Multilingual AI Voice Assistant (English, Hindi, Telugu) */}
-      <VoiceAssistant
-        onNavigate={handleNavigate}
-        currentView={currentView}
-        isOpenExternal={voiceAssistantOpen}
-        onCloseExternal={() => setVoiceAssistantOpen(false)}
-      />
 
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500">

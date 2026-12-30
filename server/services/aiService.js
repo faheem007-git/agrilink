@@ -15,7 +15,16 @@ const MAX_TOOL_CALLS_PER_ROUND = 4;
 const DEFAULT_TIMEOUT_MS = 25000;
 
 const VALID_ROLES = ['farmer', 'buyer', 'admin'];
-const VALID_LANGUAGES = ['auto', 'en', 'hi', 'te'];
+const VALID_LANGUAGES = ['auto', 'en', 'hi', 'te', 'ta', 'mr', 'ml', 'kn'];
+const LANGUAGE_INSTRUCTIONS = {
+  en: 'The user selected English. Respond in English (India) unless the user explicitly asks for another language.',
+  hi: 'The user selected Hindi. Respond in Hindi (Devanagari) unless the user explicitly asks for another language.',
+  te: 'The user selected Telugu. Respond in Telugu script unless the user explicitly asks for another language.',
+  ta: 'The user selected Tamil. Respond in Tamil script unless the user explicitly asks for another language.',
+  mr: 'The user selected Marathi. Respond in Marathi (Devanagari) unless the user explicitly asks for another language.',
+  ml: 'The user selected Malayalam. Respond in Malayalam script unless the user explicitly asks for another language.',
+  kn: 'The user selected Kannada. Respond in Kannada script unless the user explicitly asks for another language.'
+};
 
 class AiValidationError extends Error {
   constructor(message) {
@@ -122,7 +131,7 @@ function validateChatRequest(body) {
   let language = 'auto';
   if (body.language !== undefined && body.language !== null && body.language !== '') {
     if (typeof body.language !== 'string' || !VALID_LANGUAGES.includes(body.language)) {
-      throw new AiValidationError('Language must be one of: auto, en, hi, te.');
+      throw new AiValidationError('Language must be one of: auto, en, hi, te, ta, mr, ml, kn.');
     }
     language = body.language;
   }
@@ -132,16 +141,12 @@ function validateChatRequest(body) {
 
 function languageInstruction(language) {
   let instruction;
-  if (language === 'hi') {
-    instruction = 'The user selected Hindi. Respond in Hindi (Devanagari) unless the user explicitly asks for another language.';
-  } else if (language === 'te') {
-    instruction = 'The user selected Telugu. Respond in Telugu script unless the user explicitly asks for another language.';
-  } else if (language === 'en') {
-    instruction = 'The user selected English. Respond in English unless the user explicitly asks for another language.';
+  if (LANGUAGE_INSTRUCTIONS[language]) {
+    instruction = LANGUAGE_INSTRUCTIONS[language];
   } else {
-    instruction = 'Detect the language of the latest user message. If it is English, Hindi, or Telugu, respond in that same language. For other languages, respond clearly in English unless you can confidently answer in the user language.';
+    instruction = `Detect the language of the latest user message. Supported languages are English, Hindi, Telugu, Tamil, Marathi, Malayalam and Kannada. If the message is in one of these languages, respond in that same language and script. If the user mixes languages (for example Telugu-English, Hindi-English, Tamil-English or another Indian language with English), respond in the dominant language and keep English/technical terms, names and numbers naturally where appropriate instead of translating word-for-word. If the language or meaning is genuinely ambiguous, ask one brief clarifying question instead of guessing.`;
   }
-  return `${instruction} Never claim perfect translation accuracy.`;
+  return `${instruction} Never claim perfect translation accuracy or detection accuracy.`;
 }
 
 function roleGuidance(role) {
