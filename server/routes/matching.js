@@ -1,181 +1,19 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run } = require('../db/database');
-
-// Haversine formula in km
-function calculateDistance(lat1, lon1, lat2, lon2) {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 15; // default fallback km
-  const R = 6371; // Earth radius in km
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10;
-}
-
-/**
- * 5-Factor Rule-Based Match Scoring Helper
- * @param {Object} candidateProduce - Produce listing
- * @param {Object} requirement - Buyer procurement requirement
- */
-function scorePair(candidateProduce, requirement) {
-  const reqLat = requirement.delivery_lat || 16.7190;
-  const reqLng = requirement.delivery_lng || 81.1090;
-  const maxDist = requirement.max_distance_km || 100;
-  const targetQty = requirement.quantity_kg;
-  const maxPrice = requirement.max_price_per_kg;
-  const targetGrade = requirement.quality_grade;
-  const reqDeliveryDate = requirement.required_delivery_date ? new Date(requirement.required_delivery_date) : new Date();
-
-  // 1. Quantity Match (30% weight)
-  let quantityScore = 0;
-  let quantityExplanation = '';
-  if (candidateProduce.available_qty_kg >= targetQty) {
-    quantityScore = 30;
-    quantityExplanation = `Full quantity available (${candidateProduce.available_qty_kg.toLocaleString()} kg available vs ${targetQty.toLocaleString()} kg required)`;
-  } else {
-    const ratio = candidateProduce.available_qty_kg / targetQty;
-    quantityScore = Math.max(5, Math.round(ratio * 30));
-    quantityExplanation = `Partial quantity available (${candidateProduce.available_qty_kg.toLocaleString()} kg of ${targetQty.toLocaleString()} kg)`;
-  }
-
-  // 2. Quality Match (25% weight)
-  let qualityScore = 0;
-  let qualityExplanation = '';
-  if (candidateProduce.quality_grade === targetGrade) {
-    qualityScore = 25;
-    qualityExplanation = `Exact grade match (${candidateProduce.quality_grade})`;
-  } else if (candidateProduce.quality_grade === 'Grade A' && targetGrade === 'Grade B') {
-    qualityScore = 25;
-    qualityExplanation = `Higher quality supplied (${candidateProduce.quality_grade} exceeds requested ${targetGrade})`;
-  } else {
-    qualityScore = 12;
-    qualityExplanation = `Alternative grade (${candidateProduce.quality_grade} vs requested ${targetGrade})`;
-  }
-
-  // 3. Location / Proximity (20% weight)
-  const distanceKm = calculateDistance(candidateProduce.latitude, candidateProduce.longitude, reqLat, reqLng);
-  let locationScore = 0;
-  let locationExplanation = '';
-  if (distanceKm <= 15) {
-    locationScore = 20;
-    locationExplanation = `Very close proximity (${distanceKm} km, under 15 km)`;
-  } else if (distanceKm <= maxDist) {
-    const distFactor = (maxDist - distanceKm) / maxDist;
-    locationScore = Math.max(10, Math.round(distFactor * 20));
-    locationExplanation = `Within allowable distance (${distanceKm} km of max ${maxDist} km)`;
-  } else {
-    locationScore = 5;
-    locationExplanation = `Outside preferred radius (${distanceKm} km vs max ${maxDist} km)`;
-  }
-
-  // 4. Delivery Date / Availability (15% weight)
-  let deliveryScore = 0;
-  let deliveryExplanation = '';
-  const availDate = candidateProduce.available_from ? new Date(candidateProduce.available_from) : new Date();
-  if (availDate <= reqDeliveryDate) {
-    deliveryScore = 15;
-    deliveryExplanation = `Immediate stock ready for dispatch by required delivery date`;
-  } else {
-    deliveryScore = 7;
-    deliveryExplanation = `Ready shortly after preferred date`;
-  }
-
-  // 5. Price Match (10% weight)
-  let priceScore = 0;
-  let priceExplanation = '';
-  if (candidateProduce.expected_price_per_kg <= maxPrice) {
-    const savings = maxPrice - candidateProduce.expected_price_per_kg;
-    priceScore = 10;
-    priceExplanation = savings > 0
-      ? `Within budget: ₹${candidateProduce.expected_price_per_kg}/kg (₹${savings.toFixed(1)}/kg under ceiling)`
-      : `Exact budget ceiling: ₹${candidateProduce.expected_price_per_kg}/kg`;
-  } else {
-    const excess = candidateProduce.expected_price_per_kg - maxPrice;
-    priceScore = Math.max(2, Math.round(10 - excess * 2));
-    priceExplanation = `Exceeds initial budget by ₹${excess.toFixed(1)}/kg (Negotiable)`;
-  }
-
-  const rawScore = quantityScore + qualityScore + locationScore + deliveryScore + priceScore;
-  const reliabilityBonus = (candidateProduce.reliability_score >= 90) ? 2 : 0;
-  const finalScore = Math.min(99, Math.max(40, rawScore + reliabilityBonus));
-
-  return {
-    finalMatchScore: finalScore,
-    distanceKm,
-    scoreBreakdown: {
-      quantity: { score: quantityScore, max: 30, passed: quantityScore >= 25, explanation: quantityExplanation },
-      quality: { score: qualityScore, max: 25, passed: qualityScore >= 20, explanation: qualityExplanation },
-      location: { score: locationScore, max: 20, passed: locationScore >= 14, explanation: locationExplanation },
-      delivery: { score: deliveryScore, max: 15, passed: deliveryScore >= 12, explanation: deliveryExplanation },
-      price: { score: priceScore, max: 10, passed: priceScore >= 8, explanation: priceExplanation }
-    }
-  };
-}
+const { getRequirementMatches, getProduceMatches } = require('../services/matchingService');
 
 // 1. GET /api/matching/requirement/:reqId (Buyer finds matching farmer produce listings)
 router.get('/requirement/:reqId', async (req, res) => {
   try {
-    const requirement = await get(`
-      SELECT pr.*, c.name as crop_name, o.company_name as buyer_company, o.trust_score as buyer_trust
-      FROM procurement_requirements pr
-      JOIN crops c ON pr.crop_id = c.id
-      JOIN organizations o ON pr.buyer_id = o.id
-      WHERE pr.id = ?
-    `, [req.params.reqId]);
-
-    if (!requirement) return res.status(404).json({ error: 'Requirement not found' });
-
-    // Find candidate produce listings for this crop
-    // (No farmer contact details: public matches carry identity/coarse
-    // location only; contact happens through authenticated requests.)
-    const candidates = await query(`
-      SELECT pl.*, c.name as crop_name,
-             f.name as farmer_name, f.village as farmer_village,
-             f.district as farmer_district, f.reliability_score, f.rating as farmer_rating,
-             f.total_orders, f.verified_status as farmer_verified
-      FROM produce_listings pl
-      JOIN crops c ON pl.crop_id = c.id
-      JOIN farmers f ON pl.farmer_id = f.id
-      WHERE pl.crop_id = ? AND pl.status = 'Available'
-    `, [requirement.crop_id]);
-
-    const scoredMatches = candidates.map(candidate => {
-      const scoring = scorePair(candidate, requirement);
-      return {
-        produceId: candidate.id,
-        farmerId: candidate.farmer_id,
-        farmerName: candidate.farmer_name,
-        farmerVillage: candidate.farmer_village,
-        farmerDistrict: candidate.farmer_district,
-        farmerRating: candidate.farmer_rating,
-        farmerReliability: candidate.reliability_score,
-        farmerTotalOrders: candidate.total_orders,
-        farmerVerified: candidate.farmer_verified === 'VERIFIED',
-        cropName: candidate.crop_name,
-        cropId: candidate.crop_id,
-        title: candidate.title,
-        imageUrl: candidate.image_url,
-        availableQtyKg: candidate.available_qty_kg,
-        totalQtyKg: candidate.total_qty_kg,
-        qualityGrade: candidate.quality_grade,
-        pricePerKg: candidate.expected_price_per_kg,
-        distanceKm: scoring.distanceKm,
-        finalMatchScore: scoring.finalMatchScore,
-        scoreBreakdown: scoring.scoreBreakdown
-      };
-    });
-
-    scoredMatches.sort((a, b) => b.finalMatchScore - a.finalMatchScore);
+    const result = await getRequirementMatches(req.params.reqId);
+    if (!result) return res.status(404).json({ error: 'Requirement not found' });
 
     res.json({
       success: true,
-      requirement,
-      totalMatches: scoredMatches.length,
-      matches: scoredMatches
+      requirement: result.requirement,
+      totalMatches: result.totalMatches,
+      matches: result.matches
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -185,64 +23,14 @@ router.get('/requirement/:reqId', async (req, res) => {
 // 2. GET /api/matching/produce/:produceId (Farmer finds matching commercial buyer demands)
 router.get('/produce/:produceId', async (req, res) => {
   try {
-    const produce = await get(`
-      SELECT pl.*, c.name as crop_name,
-             f.name as farmer_name, f.village as farmer_village,
-             f.district as farmer_district, f.reliability_score, f.rating as farmer_rating,
-             f.total_orders, f.verified_status as farmer_verified
-      FROM produce_listings pl
-      JOIN crops c ON pl.crop_id = c.id
-      JOIN farmers f ON pl.farmer_id = f.id
-      WHERE pl.id = ?
-    `, [req.params.produceId]);
-
-    if (!produce) return res.status(404).json({ error: 'Produce listing not found' });
-
-    // Find all open buyer requirements for this crop
-    // (No buyer contact details in public matches.)
-    const requirements = await query(`
-      SELECT pr.*, c.name as crop_name,
-             o.company_name, o.business_type, pr.delivery_location as buyer_district,
-             o.trust_score, o.verified_status as buyer_verified
-      FROM procurement_requirements pr
-      JOIN crops c ON pr.crop_id = c.id
-      JOIN organizations o ON pr.buyer_id = o.id
-      WHERE pr.crop_id = ? AND pr.status IN ('Open', 'Matching')
-    `, [produce.crop_id]);
-
-    const scoredMatches = requirements.map(reqItem => {
-      const scoring = scorePair(produce, reqItem);
-      return {
-        requirementId: reqItem.id,
-        buyerId: reqItem.buyer_id,
-        buyerCompany: reqItem.company_name,
-        buyerBusinessType: reqItem.business_type,
-        buyerDistrict: reqItem.buyer_district || reqItem.delivery_location || 'Eluru',
-        buyerState: 'Andhra Pradesh',
-        buyerTrustScore: reqItem.trust_score,
-        buyerVerified: reqItem.buyer_verified === 'VERIFIED',
-        cropId: reqItem.crop_id,
-        cropName: reqItem.crop_name,
-        title: reqItem.title,
-        quantityKg: reqItem.quantity_kg,
-        qualityGrade: reqItem.quality_grade,
-        maxPricePerKg: reqItem.max_price_per_kg,
-        requiredDeliveryDate: reqItem.required_delivery_date,
-        deliveryLocation: reqItem.delivery_location,
-        specialRequirements: reqItem.special_requirements,
-        distanceKm: scoring.distanceKm,
-        finalMatchScore: scoring.finalMatchScore,
-        scoreBreakdown: scoring.scoreBreakdown
-      };
-    });
-
-    scoredMatches.sort((a, b) => b.finalMatchScore - a.finalMatchScore);
+    const result = await getProduceMatches(req.params.produceId);
+    if (!result) return res.status(404).json({ error: 'Produce listing not found' });
 
     res.json({
       success: true,
-      produce,
-      totalMatches: scoredMatches.length,
-      matches: scoredMatches
+      produce: result.produce,
+      totalMatches: result.totalMatches,
+      matches: result.matches
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

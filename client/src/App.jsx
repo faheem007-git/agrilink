@@ -39,6 +39,10 @@ import { AdminDashboard } from './pages/admin/AdminDashboard';
 
 // Smart Matching Hub (Bidirectional: Buyers & Farmers)
 import { SmartMatchingPage } from './pages/common/SmartMatchingPage';
+import { DemandForecastPage } from './pages/forecast/DemandForecastPage';
+import { ProcurementPlanPage } from './pages/procurement/ProcurementPlanPage';
+import { SmartLogisticsPage } from './pages/logistics/SmartLogisticsPage';
+import { AiCopilotPage } from './pages/common/AiCopilotPage';
 
 function MainApp() {
   const { role, user, toasts, dismissToast } = useAuth();
@@ -141,6 +145,40 @@ function MainApp() {
       case 'smart-matching':
       case 'farmer-matches':
         return <SmartMatchingPage onNavigate={handleNavigate} />;
+
+      // Demand Forecasting MVP (Feature #1)
+      case 'forecast':
+      case 'farmer-forecast':
+      case 'buyer-forecast':
+        return <DemandForecastPage onNavigate={handleNavigate} />;
+
+      // Smart Procurement Plan (Feature #2B)
+      case 'procurement-plan':
+        return (
+          <ProcurementPlanPage
+            cropId={navParams.cropId || 'crop_tomato'}
+            district={navParams.district || 'Eluru'}
+            requiredQtyKg={navParams.requiredQtyKg || 0}
+            cropName={navParams.cropName || ''}
+            onNavigate={handleNavigate}
+          />
+        );
+
+      // AgriLink AI Copilot
+      case 'ai-copilot':
+        return <AiCopilotPage onNavigate={handleNavigate} />;
+
+      // Smart Logistics Optimization (Feature #3C Phase 1)
+      case 'smart-logistics':
+        return (
+          <SmartLogisticsPage
+            onNavigate={handleNavigate}
+            navCropId={navParams.cropId}
+            navDistrict={navParams.district}
+            navRequiredQtyKg={navParams.requiredQtyKg}
+            navProduceIds={navParams.produceIds}
+          />
+        );
 
       default:
         return <FarmerDashboard onNavigate={handleNavigate} />;

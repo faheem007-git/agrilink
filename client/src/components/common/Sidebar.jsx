@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   LayoutDashboard, ShieldCheck, TrendingUp, ShoppingCart,
-  SearchCheck, CheckCircle2, AlertCircle, ArrowRight, UserCheck, Sparkles
+  SearchCheck, CheckCircle2, AlertCircle, ArrowRight, UserCheck, Sparkles, Truck, Bot
 } from 'lucide-react';
 
 export const Sidebar = ({ currentView, onNavigate }) => {
@@ -12,6 +12,13 @@ export const Sidebar = ({ currentView, onNavigate }) => {
 
   // Navigation for Farmer
   const farmerTabs = [
+    {
+      key: 'ai-copilot',
+      label: 'AgriLink AI',
+      subtext: 'Ask about listings, matches & markets',
+      icon: Bot,
+      badge: 'AI'
+    },
     {
       key: 'farmer-dashboard',
       label: language === 'hi' ? 'डैशबोर्ड' : language === 'te' ? 'డ్యాష్‌బోర్డ్' : 'Dashboard',
@@ -46,11 +53,32 @@ export const Sidebar = ({ currentView, onNavigate }) => {
       subtext: language === 'hi' ? 'सौदा पक्का करें और ट्रैक करें' : language === 'te' ? 'ఖరీదు ఒప్పందాలు & జీపీఎస్' : 'Contracts, dispatch & GPS transit',
       icon: ShoppingCart,
       badge: null
+    },
+    {
+      key: 'forecast',
+      label: 'Demand Forecast',
+      subtext: 'Expected demand vs supply gap',
+      icon: TrendingUp,
+      badge: 'New'
+    },
+    {
+      key: 'smart-logistics',
+      label: 'Smart Logistics',
+      subtext: 'Optimized farm collection routes',
+      icon: Truck,
+      badge: 'New'
     }
   ];
 
   // Navigation for Buyer
   const buyerTabs = [
+    {
+      key: 'ai-copilot',
+      label: 'AgriLink AI',
+      subtext: 'Ask about listings, matches & markets',
+      icon: Bot,
+      badge: 'AI'
+    },
     {
       key: 'buyer-dashboard',
       label: language === 'hi' ? 'डैशबोर्ड' : language === 'te' ? 'డ్యాష్‌బోర్డ్' : 'Dashboard',
@@ -78,17 +106,52 @@ export const Sidebar = ({ currentView, onNavigate }) => {
       subtext: language === 'hi' ? 'जीएसटी और एफएसएसएआई' : language === 'te' ? 'జీఎస్టీ & ఎఫ్‌ఎస్‌ఎస్‌ఏఐ' : 'GSTIN & business credentials',
       icon: ShieldCheck,
       badge: organization?.verified_status === 'VERIFIED' ? 'Verified' : 'Pending'
+    },
+    {
+      key: 'forecast',
+      label: 'Demand Forecast',
+      subtext: 'Expected demand vs supply gap',
+      icon: TrendingUp,
+      badge: 'New'
+    },
+    {
+      key: 'smart-logistics',
+      label: 'Smart Logistics',
+      subtext: 'Optimized farm collection routes',
+      icon: Truck,
+      badge: 'New'
     }
   ];
 
   // Admin tab
   const adminTabs = [
     {
+      key: 'ai-copilot',
+      label: 'AgriLink AI',
+      subtext: 'Ask about listings, matches & markets',
+      icon: Bot,
+      badge: 'AI'
+    },
+    {
       key: 'admin-dashboard',
       label: language === 'hi' ? 'एडमिन कंट्रोल रूम' : language === 'te' ? 'అడ్మిన్ కంట్రోల్' : 'Admin Control Room',
       subtext: 'Platform management & escrow oversight',
       icon: LayoutDashboard,
       badge: 'Admin'
+    },
+    {
+      key: 'forecast',
+      label: 'Demand Forecast',
+      subtext: 'Expected demand vs supply gap',
+      icon: TrendingUp,
+      badge: 'New'
+    },
+    {
+      key: 'smart-logistics',
+      label: 'Smart Logistics',
+      subtext: 'Optimized farm collection routes',
+      icon: Truck,
+      badge: 'New'
     }
   ];
 

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { api } from '../../services/api';
-import { Sprout, Bell, User, LogOut, ChevronDown, Check, Menu, X, ExternalLink, Truck, PackageCheck, Handshake, Zap, Mic, Globe, Languages } from 'lucide-react';
+import { Sprout, Bell, User, LogOut, ChevronDown, Check, Menu, X, ExternalLink, Truck, PackageCheck, Handshake, Zap, Mic, Globe, Languages, Bot } from 'lucide-react';
 
 export const Navbar = ({ currentView, onNavigate, onOpenVoiceAssistant }) => {
   const { user, role, logout, notifications, unreadCount, simulateLiveNotification, fetchNotifs } = useAuth();
@@ -58,6 +58,16 @@ export const Navbar = ({ currentView, onNavigate, onOpenVoiceAssistant }) => {
             >
               {t('nav.overview')}
             </button>
+
+            {user && role !== 'guest' && (
+              <button
+                onClick={() => onNavigate && onNavigate('ai-copilot')}
+                className={`px-3 py-2 rounded-lg transition inline-flex items-center gap-1.5 ${currentView === 'ai-copilot' ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'hover:bg-slate-50 text-slate-700'}`}
+              >
+                <Bot className="w-4 h-4 text-emerald-600" />
+                AgriLink AI
+              </button>
+            )}
 
             {role === 'farmer' && (
               <>
@@ -368,6 +378,15 @@ export const Navbar = ({ currentView, onNavigate, onOpenVoiceAssistant }) => {
             </div>
           </div>
 
+          {user && role !== 'guest' && (
+            <button
+              onClick={() => { setMobileMenuOpen(false); onNavigate('ai-copilot'); }}
+              className="w-full text-left py-2 text-sm font-semibold text-emerald-700 inline-flex items-center gap-2"
+            >
+              <Bot className="w-4 h-4" />
+              AgriLink AI
+            </button>
+          )}
           <button
             onClick={() => { setMobileMenuOpen(false); onNavigate('landing'); }}
             className="block w-full text-left py-2 text-sm font-medium text-slate-700"

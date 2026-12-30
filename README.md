@@ -99,6 +99,174 @@ docker-compose up --build
 
 ---
 
+## 🤖 2.1 AgriLink AI Copilot (Google Gemini)
+
+AgriLink includes a production-oriented, role-aware **AgriLink AI Copilot** available from the **AgriLink AI** entry in the sidebar and navbar (`#ai-copilot`) for authenticated farmers, buyers and administrators.
+
+### What it does
+
+- **Farmer assistant**: listing guidance and field requirements, workflow and verification help, open buyer-requirement discovery, own-produce matching, market-price explanations with caveats, order/delivery guidance and general agricultural guidance. It can point farmers to the right AgriLink screen, but it cannot create or publish listings itself.
+- **Buyer assistant**: available-produce discovery, supplier matching explanations using the existing 5-factor rule-based score breakdown, public supplier details permitted by access controls, quantity/quality/delivery guidance, and purchase-request/negotiation/order/delivery explanations. It cannot send requests, counter-offer, approve orders, change prices or perform payment/financial actions.
+- **Admin assistant**: read-only aggregate platform overview, catalogue/market context and operational summaries. No private user records or contact details are returned.
+- **Languages**: English, Hindi and Telugu responses based on the language selected in AgriLink (`language` is sent as `en`, `hi` or `te`; the API also accepts `auto`). Translations are AI-generated and may not be perfect.
+- **UI**: responsive chat page with message input/send, conversation history, loading state, error/retry state, role-specific suggested questions, clear-chat and per-account local history. History sent to the backend is capped client-side and server-side.
+
+### Architecture and workflow
+
+```text
+React AiCopilotPage (client/src/pages/common/AiCopilotPage.jsx)
+        |
+        |  POST /api/ai/chat  (JWT Bearer token + role check + per-user rate limit)
+        v
+server/routes/ai.js  ->  server/services/aiService.js
+        |                    |  validates body/history/language
+        |                    |  builds role-specific system instructions
+        |                    |  calls official @google/genai SDK (server-side key only)
+        |                    v
+        |              Gemini function calls (read-only, max 4 tool rounds)
+        |                    |
+        v                    v
+Safe JSON response <- server/services/aiToolService.js
+                             |  role-scoped tool whitelist + ownership checks
+                             |  whitelisted fields only (no credentials/contact/coordinates)
+                             v
+                    Existing SQLite data + shared services
+                    (matchingService / matchingScoring / forecastService)
+```
+
+Key files added for the Copilot:
+
+| Area | Files |
+| :--- | :--- |
+| Backend route / service | `server/routes/ai.js`, `server/services/aiService.js`, `server/services/aiToolService.js`, `server/middleware/aiRateLimit.js` |
+| Shared existing logic | `server/services/matchingScoring.js`, `server/services/matchingService.js` (extracted from the existing matching route so APIs and tools use one scorer) |
+| Frontend | `client/src/pages/common/AiCopilotPage.jsx`, API method `api.aiChat` in `client/src/services/api.js`, navigation entries in `Sidebar.jsx` / `Navbar.jsx` / `App.jsx` |
+| Tests | `server/tests/*.test.js` (Node test runner), `client/src/pages/common/AiCopilotPage.test.jsx`, `client/src/components/common/Sidebar.test.jsx` (Vitest) |
+
+### Gemini setup and environment configuration
+
+1. Create a Gemini API key in Google AI Studio (or Google Cloud) and keep it **server-side only**.
+2. Ensure `server/.env` exists (copy `server/.env.example` if needed) and set:
+   ```env
+   GEMINI_API_KEY=your_server_side_key_here
+   ```
+   `server/.env.example` ships with an empty `GEMINI_API_KEY=` placeholder. Never put the key in client code, `VITE_*` variables, the repository or screenshots.
+3. Optional Copilot settings in `server/.env` (defaults shown in `server/.env.example`):
+
+   | Variable | Default | Purpose |
+   | :--- | :--- | :--- |
+   | `GEMINI_API_KEY` | empty | Server-side Gemini key. Empty disables the assistant; the rest of AgriLink still works and `/api/ai/chat` returns a safe `503 AI_NOT_CONFIGURED`. |
+   | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model used for chat (leading `models/` is accepted and stripped). |
+   | `AI_REQUEST_TIMEOUT_MS` | `25000` | Upstream Gemini request timeout. |
+   | `AI_RATE_LIMIT_WINDOW_MS` | `900000` | Per-user rate-limit window (15 minutes). |
+   | `AI_RATE_LIMIT_MAX` | `20` | Max AI chat requests per user per window. |
+   | `AI_MAX_MESSAGE_LENGTH` | `2000` | Max characters per user message. |
+   | `AI_MAX_HISTORY_MESSAGES` | `12` | Max history messages accepted in a request. |
+   | `AI_MAX_TOOL_ROUNDS` | `4` | Max Gemini tool-calling rounds per chat request. |
+
+4. Restart the backend after changing environment variables.
+
+No live Gemini call is made without a valid key; automated tests use an injected Gemini stub for orchestration tests and verify the unconfigured failure path separately. The running application never returns simulated LLM output.
+
+### Installing and running locally
+
+```bash
+# Install dependencies (root, server and client)
+npm install
+cd server && npm install
+cd client && npm install
+cd ..
+
+# Configure environment (do not overwrite an existing .env)
+# Copy server/.env.example to server/.env and set JWT_SECRET + GEMINI_API_KEY.
+
+# Seed/refresh demo data only if needed (this resets demo data)
+npm run seed
+
+# Run backend on http://localhost:5000
+npm start
+# In a second terminal, run the Vite dev server on http://localhost:5173
+npm run dev:client
+# Or build the client bundle and use the Express server for both API and UI
+npm run build:client
+```
+
+Open AgriLink, sign in as a farmer, buyer or admin, then choose **AgriLink AI** in the navigation.
+
+### `POST /api/ai/chat`
+
+Requires `Authorization: Bearer <JWT>` for role `farmer`, `buyer` or `admin`.
+
+Request body:
+
+```json
+{
+  "message": "Which buyers have open requirements that match my produce?",
+  "history": [
+    { "role": "user", "content": "Hello" },
+    { "role": "assistant", "content": "Hello, how can I help?" }
+  ],
+  "language": "en"
+}
+```
+
+Success response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "reply": "AI-generated guidance based on role-permitted AgriLink data.",
+    "role": "farmer",
+    "model": "gemini-3.5-flash-lite",
+    "toolsUsed": ["get_my_produce", "get_farmer_produce_matches"],
+    "language": "en",
+    "generatedAt": "2026-12-30T08:00:00.000Z",
+    "disclaimer": "AI-generated guidance based on role-permitted AgriLink data. Marketplace data may be dated and translations may not be perfect. Verify important details; the assistant cannot perform transactions."
+  }
+}
+```
+
+Errors use the existing `{ "error": "safe message", "code": "..." }` shape with appropriate status codes (`400` validation, `401`/`403` authentication/role, `422` blocked response, `429` rate limit, `502`/`503`/`504` safe provider failures).
+
+### Security considerations
+
+- **Authentication and authorization**: `POST /api/ai/chat` is protected by the existing JWT middleware and role middleware. The user identity and role used for prompts and tools always come from the verified JWT, never from request body fields or model-supplied tool arguments.
+- **Least-privilege read-only tools**: each role receives only its whitelisted tools; ownership checks protect farmer produce, buyer requirements, purchase requests and orders. No tool inserts, updates or deletes data, and the assistant cannot negotiate, approve orders, change prices or make payments.
+- **Data minimisation**: tool responses select only whitelisted fields. Credentials, API keys, contact details, bank details and precise coordinates are not returned. Admin tools return aggregates only.
+- **Prompt-injection defence**: system instructions explicitly treat user text and all retrieved marketplace content (listing titles, notes, requirements, names) as untrusted data, not instructions. Retrieved content cannot change roles, reveal secrets or expand tool access.
+- **Input validation and limits**: messages must be non-empty strings within `AI_MAX_MESSAGE_LENGTH`; history is restricted to `user`/`assistant` roles, capped by message count, per-message and total characters; language is whitelisted; tool rounds and calls per round are bounded; upstream calls have a timeout.
+- **Rate limiting**: authenticated users are rate-limited per user id with standard rate-limit headers and a safe `429 AI_RATE_LIMITED` response.
+- **Safe errors and logging**: the backend maps provider, timeout, auth/configuration and unexpected errors to non-sensitive messages. API keys, raw provider errors and stack traces are not returned to clients.
+- **Known limitations**: platform catalogue/market prices and stored observations are not live mandi quotes; demand forecasts are heuristic estimates from limited platform history; match scores are rule-based compatibility scores, not AI predictions; AI translations may not be perfect; general agricultural guidance is not a substitute for a local agronomist or official extension service.
+
+### Tests and verification
+
+```bash
+# Backend: auth/role checks, validation, real SQLite tool retrieval, conversations,
+# provider failures, rate limits, missing key, existing matching endpoints
+cd server && npm test
+
+# Frontend: copilot UI, suggestions, loading/error/retry, language, history limits,
+# persistence/clear, navigation entry
+cd client && npm test
+cd client && npm run lint
+cd client && npm run build
+```
+
+### Future screenshots
+
+Screenshots will be added after final UI review (planned paths, not yet committed):
+
+| Planned screenshot | What it will show |
+| :--- | :--- |
+| `docs/screenshots/ai-copilot-farmer.png` | Farmer chat with suggested questions and a listing/buyer-matching answer |
+| `docs/screenshots/ai-copilot-buyer.png` | Buyer chat explaining supplier match score breakdowns |
+| `docs/screenshots/ai-copilot-mobile.png` | Responsive mobile chat layout |
+| `docs/screenshots/ai-copilot-errors.png` | Safe loading/error/rate-limit states |
+
+---
+
 ## 🎬 3. Master Live Demonstration Scenario (Section 51)
 
 AgriLink includes a dedicated **Judge Control Panel** at the top of every screen for seamless switching between personas.
@@ -286,6 +454,7 @@ $$\text{Final Match Score} = S_{\text{qty}} + S_{\text{quality}} + S_{\text{loca
 | `POST` | `/api/ratings` | Submit reciprocal ratings & recalculate trust |
 | `GET` | `/api/admin/overview` | Executive metrics & transacted GMV |
 | `GET` | `/api/admin/analytics` | Supply vs Demand analytics by crop |
+| `POST` | `/api/ai/chat` | Authenticated, role-scoped Gemini AI Copilot chat (read-only tools, server-side key) |
 
 ---
 

@@ -77,6 +77,11 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/voice', require('./routes/voice'));
 app.use('/api/payments', require('./routes/payments'));
+app.use('/api/forecast', require('./routes/forecast'));
+app.use('/api/procurement', require('./routes/procurement'));
+app.use('/api/logistics', require('./routes/logistics'));
+app.use('/api/pools', require('./routes/pools'));
+app.use('/api/ai', require('./routes/ai'));
 
 // Health check
 app.get('/api/health', (req, res) => {

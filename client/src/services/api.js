@@ -139,5 +139,30 @@ export const api = {
   getAdminOverview: () => request('/admin/overview'),
   getAdminAnalytics: () => request('/admin/analytics'),
   cleanResetDatabase: () => request('/admin/clean-reset', { method: 'POST' }),
-  restoreDemoDatabase: () => request('/admin/restore-demo', { method: 'POST' })
+  restoreDemoDatabase: () => request('/admin/restore-demo', { method: 'POST' }),
+
+  // Demand Forecasting MVP (Feature #1)
+  getDemandForecast: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return request(`/forecast/demand?${q}`);
+  },
+  getForecastSummary: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return request(`/forecast/crops-summary?${q}`);
+  },
+
+  // Smart Procurement MVP (Feature #2)
+  getProcurementPlan: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return request(`/procurement/plan?${q}`);
+  },
+
+  // Smart Logistics Optimization (Feature #3C)
+  getLogisticsPlan: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return request(`/logistics/plan?${q}`);
+  },
+
+  // AgriLink AI Copilot (Gemini, server-side)
+  aiChat: (payload) => request('/ai/chat', { method: 'POST', body: JSON.stringify(payload) })
 };
